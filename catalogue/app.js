@@ -252,10 +252,13 @@ function openDetail(id) {
         <img decoding="async" src="${photoSrc(item)}" alt="${escapeHtml(item.title)}" data-media="${escapeHtml(item.media_id)}" />
       </div>
       <div class="field-grid">${rows}</div>
+      ${qrBlockHtml(item)}
     </div>`;
 
     const img = document.querySelector("#detail .record-photo img");
     if (img) attachPhotoFallback(img);
+    const qrBtn = document.querySelector("#detail .qr-download");
+    if (qrBtn) qrBtn.addEventListener("click", () => downloadQr(item));
 
     document.querySelectorAll("#detail a.xref[data-jump]").forEach(a =>
         a.addEventListener("click", () => openDetail(a.dataset.jump)));
@@ -526,4 +529,66 @@ document.getElementById("photoCheckBtn").addEventListener("click", async () => {
 
 function escapeHtml(str) {
     return String(str ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+
+/* ---------- QR codes ----------
+   Each artefact's QR code holds its web address: SITE_URL + "#" + ID.
+   Scanning it opens that artefact's page. Nothing is stored in the CSV;
+   codes are drawn from the ID whenever a page opens.
+   SITE_URL is fixed to the live site so a code downloaded while testing
+   on your own computer still points to the real website.               */
+
+const SITE_URL = "https://bob-doran-museum.github.io/catalogue/";
+
+function artefactUrl(item) { return `${SITE_URL}#${encodeURIComponent(item.id)}`; }
+
+function makeQr(text) {
+    if (typeof qrcode !== "function") return null;      // library missing
+    const qr = qrcode(0, "M");                           // 0 = pick size automatically, M = medium error correction
+    qr.addData(text);
+    qr.make();
+    return qr;
+}
+
+function qrBlockHtml(item) {
+    const qr = makeQr(artefactUrl(item));
+    if (!qr) return "";
+    const svg = qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+    return `
+      <div class="record-qr">
+        <div class="qr-image" aria-label="QR code for ${escapeHtml(item.id)}">${svg}</div>
+        <div class="qr-info">
+          <strong>QR code</strong>
+          <p>Scan to open this artefact's page.</p>
+          <code>${escapeHtml(artefactUrl(item))}</code>
+          <button type="button" class="qr-download">Download QR code (PNG)</button>
+        </div>
+      </div>`;
+}
+
+// Draws the QR code with the artefact ID underneath, ready to print as a label.
+function downloadQr(item) {
+    const qr = makeQr(artefactUrl(item));
+    if (!qr) return;
+    const n = qr.getModuleCount(), cell = 16, quiet = 4 * cell, labelH = 90;
+    const size = n * cell + quiet * 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = size; canvas.height = size + labelH;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#000000";
+    for (let r = 0; r < n; r++)
+        for (let c = 0; c < n; c++)
+            if (qr.isDark(r, c)) ctx.fillRect(quiet + c * cell, quiet + r * cell, cell, cell);
+    ctx.font = "bold 44px Inter, Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(item.id, size / 2, size + 40);
+    canvas.toBlob(blob => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${item.id}.png`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }, "image/png");
 }
